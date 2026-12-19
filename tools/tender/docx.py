@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 
 from docx import Document
+from .filenames import safe_title
 from docx.shared import Pt, Cm, Inches, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -480,7 +481,7 @@ def _render_divider_page(doc: Document, title_lines: List[str]):
 # 3. Table of Contents
 # ──────────────────────────────────────────────────────────────
 
-def _render_table_of_contents(doc: Document):
+def _render_table_of_contents(doc: Document, include_rancangan_kontrak: bool = True):
     """Render formal Table of Contents placeholder."""
     _add_paragraph(doc, "Daftar Isi", font_size=14, bold=True, space_before=12, space_after=18)
 
@@ -520,6 +521,9 @@ def _render_table_of_contents(doc: Document):
         ("LAMPIRAN IKPP", "69"),
         ("BAGIAN B - RANCANGAN KONTRAK", "111")
     ]
+
+    if not include_rancangan_kontrak:
+        toc_entries = [e for e in toc_entries if not e[0].startswith("BAGIAN B")]
 
     for title, page in toc_entries:
         p = doc.add_paragraph()
@@ -1823,7 +1827,8 @@ def render_contract_to_docx_bytes(tender_data: dict) -> bytes:
     return output.getvalue()
 
 
-def render_tender_to_docx(tender_data: dict, output_filename: str = "") -> str:
+def render_tender_to_docx(tender_data: dict, output_filename: str = "",
+                          include_rancangan_kontrak: bool = True) -> str:
     """
     Render the complete Dokumen Tender Pertamina Patra Niaga into a professionally
     formatted .docx file using pure python-docx without requiring a pre-existing template file.
@@ -1831,6 +1836,8 @@ def render_tender_to_docx(tender_data: dict, output_filename: str = "") -> str:
     Args:
         tender_data: Complete tender dictionary conforming to DokumenTenderData schema
         output_filename: Optional output filename (auto-generated if empty)
+        include_rancangan_kontrak: False bila Rancangan Kontrak dikirim sebagai berkas terpisah
+            (tools/tender/contract.py); Bagian B tidak dimasukkan ke Dokumen Tender.
 
     Returns:
         str: Absolute path to the generated .docx file
@@ -1874,7 +1881,7 @@ def render_tender_to_docx(tender_data: dict, output_filename: str = "") -> str:
     _setup_tender_header_footer(body_section, doc_number=nomor_tender)
 
     # ── 3. Table of Contents ──
-    _render_table_of_contents(doc)
+    _render_table_of_contents(doc, include_rancangan_kontrak)
 
     # ── 4. BAB I Ketentuan Khusus IKPP (40 Points) ──
     _render_bab_i_ketentuan_khusus(doc, tender_data)
@@ -1886,16 +1893,13 @@ def render_tender_to_docx(tender_data: dict, output_filename: str = "") -> str:
     _render_lampiran_ikpp(doc, tender_data)
 
     # ── 7. BAGIAN B: Rancangan Kontrak (Pasal 1 - 18, PI-07, SP3MK) ──
-    _render_bagian_b_rancangan_kontrak(doc, tender_data)
+    if include_rancangan_kontrak:
+        _render_bagian_b_rancangan_kontrak(doc, tender_data)
 
     # ── Determine output filename ──
     if not output_filename:
         nama_pengadaan = (tender_data.get("cover_page") or {}).get("nama_pengadaan", "Dokumen_Tender")
-        safe_name = "".join(
-            c if c.isalnum() or c in (" ", "-", "_") else "_"
-            for c in nama_pengadaan
-        )[:50].strip()
-        output_filename = f"Dokumen_Tender_{safe_name}.docx"
+        output_filename = f"Dokumen_Tender_{safe_title(nama_pengadaan, default='Dokumen_Tender')}.docx"
 
     if not output_filename.endswith(".docx"):
         output_filename += ".docx"
